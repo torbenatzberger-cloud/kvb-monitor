@@ -21,6 +21,8 @@ export default function StationAutocomplete({
   initialValue = null,
   accentColor = '#e30613',
   recentSearchesKey = 'recent-searches',
+  quickSuggestions = [],
+  autoFocus = false,
 }) {
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
@@ -31,6 +33,7 @@ export default function StationAutocomplete({
   const [error, setError] = useState(null);
 
   const wrapperRef = useRef(null);
+  const inputRef = useRef(null);
   const debounceTimerRef = useRef(null);
   const searchCacheRef = useRef(new Map()); // Cache for search results
 
@@ -62,6 +65,17 @@ export default function StationAutocomplete({
     };
   }, []);
 
+  // Auto-focus input when autoFocus prop is true
+  useEffect(() => {
+    if (autoFocus && inputRef.current) {
+      // Small delay to ensure DOM is ready
+      const timer = setTimeout(() => {
+        inputRef.current.focus();
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [autoFocus]);
+
   // Debounced API call with caching
   useEffect(() => {
     // Clear previous timer
@@ -75,7 +89,7 @@ export default function StationAutocomplete({
     // Don't search if query is too short
     if (query.length < 2) {
       setSuggestions([]);
-      setShowDropdown(query.length > 0);
+      // Keep dropdown visible if there are quick suggestions or recent searches to show
       return;
     }
 
@@ -130,9 +144,19 @@ export default function StationAutocomplete({
     };
   }, [query, apiEndpoint]);
 
+  // Display options (recent, quick suggestions, or search results)
+  const showRecentSearches = query.length < 2 && recentSearches.length > 0;
+  const showQuickSuggestions = query.length < 2 && quickSuggestions.length > 0;
+  // Filter quick suggestions to exclude ones already in recent searches
+  const recentIds = new Set(recentSearches.map(s => s.id));
+  const filteredQuickSuggestions = quickSuggestions.filter(s => !recentIds.has(s.id));
+  const displayOptions = query.length < 2
+    ? [...recentSearches, ...filteredQuickSuggestions]
+    : suggestions;
+
   // Keyboard navigation
   const handleKeyDown = (e) => {
-    const allOptions = query.length < 2 ? recentSearches : suggestions;
+    const allOptions = displayOptions;
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -165,15 +189,12 @@ export default function StationAutocomplete({
     }
   };
 
-  // Display options (recent or suggestions)
-  const displayOptions = query.length < 2 ? recentSearches : suggestions;
-  const showRecentSearches = query.length < 2 && recentSearches.length > 0;
-
   return (
     <div ref={wrapperRef} style={{ position: 'relative', width: '100%' }}>
       {/* Input Field */}
       <div style={{ position: 'relative' }}>
         <input
+          ref={inputRef}
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -246,56 +267,121 @@ export default function StationAutocomplete({
           zIndex: 1000,
           boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
         }}>
-          {/* Recent Searches Header */}
-          {showRecentSearches && (
-            <div style={{
-              padding: '8px 12px',
-              fontSize: '11px',
-              opacity: 0.5,
-              textTransform: 'uppercase',
-              letterSpacing: '1px',
-              borderBottom: '1px solid rgba(255,255,255,0.1)',
-            }}>
-              Zuletzt gesucht
-            </div>
-          )}
-
-          {/* Options List */}
+          {/* Options with section headers */}
           {displayOptions.length > 0 ? (
-            displayOptions.map((station, index) => (
-              <div
-                key={station.id}
-                id={`option-${index}`}
-                onClick={() => handleSelect(station)}
-                style={{
-                  padding: '12px',
-                  cursor: 'pointer',
-                  background: selectedIndex === index ? accentColor : 'transparent',
-                  borderBottom: index < displayOptions.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-                onMouseEnter={() => setSelectedIndex(index)}
-              >
-                {/* Recent Search Icon */}
-                {showRecentSearches && (
-                  <span style={{ fontSize: '12px', opacity: 0.6 }}>⭐</span>
-                )}
-
-                {/* Station Name */}
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '14px', fontWeight: 500 }}>
-                    {station.name}
-                  </div>
-                  {station.place && (
-                    <div style={{ fontSize: '11px', opacity: 0.6, marginTop: '2px' }}>
-                      {station.place}
-                    </div>
+            <>
+              {query.length < 2 ? (
+                <>
+                  {/* Recent Searches Section */}
+                  {showRecentSearches && (
+                    <>
+                      <div style={{
+                        padding: '8px 12px',
+                        fontSize: '11px',
+                        opacity: 0.5,
+                        textTransform: 'uppercase',
+                        letterSpacing: '1px',
+                        borderBottom: '1px solid rgba(255,255,255,0.1)',
+                      }}>
+                        Zuletzt gesucht
+                      </div>
+                      {recentSearches.map((station, index) => (
+                        <div
+                          key={station.id}
+                          id={`option-${index}`}
+                          onClick={() => handleSelect(station)}
+                          style={{
+                            padding: '12px',
+                            cursor: 'pointer',
+                            background: selectedIndex === index ? accentColor : 'transparent',
+                            borderBottom: '1px solid rgba(255,255,255,0.1)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                          }}
+                          onMouseEnter={() => setSelectedIndex(index)}
+                        >
+                          <span style={{ fontSize: '12px', opacity: 0.6 }}>🕐</span>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontSize: '14px', fontWeight: 500 }}>{station.name}</div>
+                            {station.place && (
+                              <div style={{ fontSize: '11px', opacity: 0.6, marginTop: '2px' }}>{station.place}</div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </>
                   )}
-                </div>
-              </div>
-            ))
+
+                  {/* Quick Suggestions Section */}
+                  {showQuickSuggestions && filteredQuickSuggestions.length > 0 && (
+                    <>
+                      <div style={{
+                        padding: '8px 12px',
+                        fontSize: '11px',
+                        opacity: 0.5,
+                        textTransform: 'uppercase',
+                        letterSpacing: '1px',
+                        borderBottom: '1px solid rgba(255,255,255,0.1)',
+                      }}>
+                        Beliebte Haltestellen
+                      </div>
+                      {filteredQuickSuggestions.map((station, idx) => {
+                        const index = recentSearches.length + idx;
+                        return (
+                          <div
+                            key={station.id}
+                            id={`option-${index}`}
+                            onClick={() => handleSelect(station)}
+                            style={{
+                              padding: '12px',
+                              cursor: 'pointer',
+                              background: selectedIndex === index ? accentColor : 'transparent',
+                              borderBottom: idx < filteredQuickSuggestions.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                            }}
+                            onMouseEnter={() => setSelectedIndex(index)}
+                          >
+                            <span style={{ fontSize: '12px', opacity: 0.6 }}>📍</span>
+                            <div style={{ flex: 1 }}>
+                              <div style={{ fontSize: '14px', fontWeight: 500 }}>{station.name}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+                </>
+              ) : (
+                /* Search Results */
+                displayOptions.map((station, index) => (
+                  <div
+                    key={station.id}
+                    id={`option-${index}`}
+                    onClick={() => handleSelect(station)}
+                    style={{
+                      padding: '12px',
+                      cursor: 'pointer',
+                      background: selectedIndex === index ? accentColor : 'transparent',
+                      borderBottom: index < displayOptions.length - 1 ? '1px solid rgba(255,255,255,0.1)' : 'none',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                    onMouseEnter={() => setSelectedIndex(index)}
+                  >
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '14px', fontWeight: 500 }}>{station.name}</div>
+                      {station.place && (
+                        <div style={{ fontSize: '11px', opacity: 0.6, marginTop: '2px' }}>{station.place}</div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </>
           ) : (
             /* No Results */
             <div style={{

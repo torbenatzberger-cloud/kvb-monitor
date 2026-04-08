@@ -183,6 +183,15 @@ const POPULAR_STOPS = [
   { name: 'Barbarossaplatz', id: '22000023' },
 ];
 
+// Quick-Access Stationen für Landing Page und Suchleiste
+const QUICK_STATIONS = [
+  { name: 'Neumarkt', id: '22000002' },
+  { name: 'Dom/Hbf', id: '22000752' },
+  { name: 'Heumarkt', id: '22000001' },
+  { name: 'Rudolfplatz', id: '22000027' },
+  { name: 'Friesenplatz', id: '22000030' },
+];
+
 // === HELPERS ===
 function getLineColor(line) {
   const clean = String(line).replace(/\s+/g, '');
@@ -1095,6 +1104,7 @@ export default function Home() {
   const [availableLines, setAvailableLines] = useState([]); // NEW: Available lines from departures
   const [availableDirections, setAvailableDirections] = useState([]); // NEW: Available directions from departures
   const [showSettings, setShowSettings] = useState(false);
+  const [showStationSearch, setShowStationSearch] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -1325,9 +1335,20 @@ export default function Home() {
         <div style={styles.headerLeft}>
           <div style={styles.logo}>KVB</div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: '16px' }}>
-              {selectedStop ? selectedStop.name : 'KVB Monitor'}
-            </div>
+            {selectedStop ? (
+              <div
+                onClick={() => {
+                  setShowStationSearch(!showStationSearch);
+                  setShowSettings(false);
+                }}
+                style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <span style={{ fontWeight: 700, fontSize: '16px' }}>{selectedStop.name}</span>
+                <span style={{ fontSize: '12px', opacity: 0.6 }}>✏️</span>
+              </div>
+            ) : (
+              <div style={{ fontWeight: 700, fontSize: '16px' }}>KVB Monitor</div>
+            )}
             <div style={{ fontSize: '12px', opacity: 0.8, marginTop: '2px' }}>
               {currentTime.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
             </div>
@@ -1344,9 +1365,14 @@ export default function Home() {
           >
             🗺️
           </button>
-          <button style={styles.settingsBtn} onClick={() => setShowSettings(!showSettings)}>
-            ⚙️
-          </button>
+          {selectedStop && (
+            <button style={styles.settingsBtn} onClick={() => {
+              setShowSettings(!showSettings);
+              setShowStationSearch(false);
+            }}>
+              ⚙️
+            </button>
+          )}
           <button style={styles.refreshBtn} onClick={handleManualRefresh} disabled={!selectedStop}>
             <span style={{
               display: 'inline-block',
@@ -1357,31 +1383,37 @@ export default function Home() {
         </div>
       </header>
 
+      {/* Station Search Strip (under header) */}
+      {showStationSearch && selectedStop && (
+        <div style={{
+          background: 'rgba(0,0,0,0.95)',
+          borderBottom: '1px solid rgba(255,255,255,0.1)',
+          padding: '12px 16px',
+        }}>
+          <StationAutocomplete
+            apiEndpoint="/api/stations/search"
+            placeholder="Andere Haltestelle suchen..."
+            onSelect={(station) => {
+              setSelectedStop(station);
+              addRecentSearch('kvb-recent-searches', station);
+              setDisplayCount(10);
+              setShowStationSearch(false);
+            }}
+            initialValue={null}
+            accentColor="#e30613"
+            recentSearchesKey="kvb-recent-searches"
+            quickSuggestions={QUICK_STATIONS}
+            autoFocus={true}
+          />
+        </div>
+      )}
+
 
       {/* Settings Panel */}
-      {showSettings && (
+      {showSettings && selectedStop && (
         <div style={styles.settingsPanel}>
-          {/* 1. Haltestelle */}
-          <div style={{ marginBottom: '20px' }}>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px', opacity: 0.9 }}>
-              🚏 Haltestelle
-            </div>
-            <StationAutocomplete
-              apiEndpoint="/api/stations/search"
-              placeholder="Haltestelle suchen..."
-              onSelect={(station) => {
-                setSelectedStop(station);
-                addRecentSearch('kvb-recent-searches', station);
-                setDisplayCount(10);
-              }}
-              initialValue={selectedStop}
-              accentColor="#e30613"
-              recentSearchesKey="kvb-recent-searches"
-            />
-          </div>
-
-          {/* 2. Linienfilter - nur wenn Haltestelle gewählt */}
-          {selectedStop && availableLines.length > 0 && (
+          {/* Linienfilter */}
+          {availableLines.length > 0 && (
             <div style={{ marginBottom: '20px' }}>
               <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px', opacity: 0.9 }}>
                 🚋 Linien
@@ -1395,8 +1427,8 @@ export default function Home() {
             </div>
           )}
 
-          {/* 3. Richtungsfilter - nur wenn Linien verfügbar */}
-          {selectedStop && availableDirections.length > 0 && (
+          {/* Richtungsfilter */}
+          {availableDirections.length > 0 && (
             <div style={{ marginBottom: '20px' }}>
               <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px', opacity: 0.9 }}>
                 🎯 Richtungen
@@ -1410,8 +1442,8 @@ export default function Home() {
             </div>
           )}
 
-          {/* 4. Gehzeit */}
-          <div style={{ paddingTop: selectedStop ? '12px' : '0', borderTop: selectedStop ? '1px solid rgba(255,255,255,0.1)' : 'none' }}>
+          {/* Gehzeit */}
+          <div style={{ paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
             <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px', opacity: 0.9 }}>
               🚶 Gehzeit zur Haltestelle
             </div>
@@ -1534,14 +1566,67 @@ export default function Home() {
       {/* Main Content */}
       {!showLineMap && <main style={styles.main}>
         {!selectedStop ? (
-          <div style={{ textAlign: 'center', padding: '40px' }}>
-            <div style={{ fontSize: '48px', marginBottom: '16px' }}>🚏</div>
-            <p style={{ fontSize: '16px', marginBottom: '12px', fontWeight: 600 }}>
-              Wähle eine Haltestelle
-            </p>
-            <p style={{ fontSize: '13px', opacity: 0.7, maxWidth: '300px', margin: '0 auto' }}>
-              Öffne die Einstellungen (⚙️) und suche nach deiner Haltestelle
-            </p>
+          <div style={{ padding: '20px 0' }}>
+            {/* Search Field */}
+            <div style={{ marginBottom: '24px' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, marginBottom: '4px' }}>
+                Wohin fährst du?
+              </div>
+              <div style={{ fontSize: '13px', opacity: 0.6, marginBottom: '16px' }}>
+                Suche deine Haltestelle oder wähle eine aus
+              </div>
+              <StationAutocomplete
+                apiEndpoint="/api/stations/search"
+                placeholder="Haltestelle suchen..."
+                onSelect={(station) => {
+                  setSelectedStop(station);
+                  addRecentSearch('kvb-recent-searches', station);
+                  setDisplayCount(10);
+                }}
+                accentColor="#e30613"
+                recentSearchesKey="kvb-recent-searches"
+                quickSuggestions={QUICK_STATIONS}
+                autoFocus={true}
+              />
+            </div>
+
+            {/* Quick Stations */}
+            <div>
+              <div style={{
+                fontSize: '12px',
+                textTransform: 'uppercase',
+                letterSpacing: '1px',
+                opacity: 0.5,
+                marginBottom: '12px',
+              }}>
+                Beliebte Haltestellen
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                {QUICK_STATIONS.map(station => (
+                  <button
+                    key={station.id}
+                    onClick={() => {
+                      setSelectedStop(station);
+                      addRecentSearch('kvb-recent-searches', station);
+                      setDisplayCount(10);
+                    }}
+                    style={{
+                      padding: '10px 16px',
+                      borderRadius: '20px',
+                      border: '1px solid rgba(255,255,255,0.2)',
+                      background: 'rgba(255,255,255,0.05)',
+                      color: '#fff',
+                      fontSize: '14px',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease',
+                    }}
+                  >
+                    {station.name}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         ) : loading ? (
           <div style={{ textAlign: 'center', padding: '40px' }}>
