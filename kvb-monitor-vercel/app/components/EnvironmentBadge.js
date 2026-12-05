@@ -25,8 +25,10 @@ export default function EnvironmentBadge() {
   return (
     <div style={{
       position: 'fixed',
-      top: '10px',
-      right: '10px',
+      bottom: '10px',
+      left: '10px',
+      pointerEvents: 'none',
+      opacity: 0.85,
       backgroundColor: isLocal ? '#7c3aed' : '#f59e0b',
       color: 'white',
       padding: '6px 12px',

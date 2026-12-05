@@ -3,6 +3,9 @@
 
 const EFA_BASE_URL = 'https://efa.vrr.de/vrrstd/XSLT_DM_REQUEST';
 
+// Immer live – niemals cachen
+export const dynamic = 'force-dynamic';
+
 const LINE_COLORS = {
   '1': '#ed1c24', '3': '#009fe3', '4': '#f39200', '5': '#00963f',
   '7': '#e6007e', '9': '#c60c30', '12': '#a05e9e', '13': '#7fb6d9',
@@ -49,6 +52,7 @@ export async function GET(request, { params }) {
     });
 
     const response = await fetch(`${EFA_BASE_URL}?${efaParams}`, {
+      cache: 'no-store',
       headers: {
         'Accept': 'application/json',
         'Accept-Charset': 'utf-8',

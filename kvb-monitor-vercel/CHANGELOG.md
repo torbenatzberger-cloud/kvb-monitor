@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-05
+
+### Added
+- **Neue Navigation**: Sticky Header mit großem Haltestellen-Button, Favoriten-Stern, Filter-Button mit Zähler
+- **Schnellwechsel-Leiste**: Favoriten + zuletzt genutzte Haltestellen mit einem Tipp wechseln
+- **Tabs** für Abfahrten / Linie 5 Karte und **Live-Status** (Uhr, Live-Punkt, Tippen = aktualisieren)
+- **Neue Suche** (`StationSearch`): lokaler Index aller ~2.400 Haltestellen in Köln & Umland
+  (`public/data/stations-koeln.json`, erzeugt mit `scripts/build-station-index.mjs`)
+  - sofortige Treffer, tolerant bei Tippfehlern, Umlauten (zuelpicher), Abkürzungen (Hbf, Str.) und Stadtteilen
+  - Bahn/Bus/S-Bahn-Kennzeichnung, Trefferhervorhebung, Fallback auf VRR-API
+  - „Haltestellen in meiner Nähe“ per Geolocation
+  - Vollbild-Overlay auf dem Handy (Zurück-Taste schließt), Spotlight-Dialog am Desktop (`/`, `Strg+K`)
+- **Deep-Links** `/?h=<id>` + Teilen-Button; Seitentitel zeigt die Haltestelle
+- Gleis-Anzeige je Abfahrt, Offline-Hinweis
+
+### Changed
+- Live-Polling pausiert im Hintergrund und lädt beim Zurückkehren sofort neu; veraltete Antworten werden verworfen
+- Abfahrten-API explizit `force-dynamic`/`no-store`, Störungen-Cache 5 → 2 Minuten
+- Zoomen erlaubt, Skip-Link, ARIA-Rollen, sichtbarer Fokus, `prefers-reduced-motion`
+
+### Fixed
+- React-Hydration-Fehler #425 (Uhrzeit)
+- Gespeicherte Linien-/Richtungsfilter wurden beim Laden zurückgesetzt
+- Beim Haltestellenwechsel waren kurz alte Abfahrten/Timer sichtbar
+
 ## [1.9.0] - 2026-01-01
 
 ### Added

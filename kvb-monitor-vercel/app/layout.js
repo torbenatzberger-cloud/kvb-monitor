@@ -3,15 +3,20 @@ import EnvironmentBadge from './components/EnvironmentBadge'
 
 export const metadata = {
   title: 'KVB Live Monitor',
-  description: 'Live-Abfahrten der KVB Köln',
+  description: 'Live-Abfahrten aller KVB-Haltestellen in Köln – mit Losgeh-Timer, Favoriten und Haltestellen in deiner Nähe.',
   manifest: '/manifest.json',
-  themeColor: '#e30613',
-  viewport: 'width=device-width, initial-scale=1, user-scalable=no',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
     title: 'KVB Monitor',
   },
+}
+
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#e30613',
 }
 
 export default function RootLayout({ children }) {
