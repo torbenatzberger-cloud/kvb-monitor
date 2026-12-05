@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-05
+
+### Added
+- **Ausfälle**: `TRIP_CANCELLED` aus der VRR-API → `cancelled`-Flag; Anzeige „Fällt aus“, durchgestrichen, Zähler über der Liste
+- Losgeh-Timer ignoriert Ausfälle und zeigt „Bahn davor fällt aus“
+- Fahrt-Hinweise (`tripInfos`/`lineInfos`) aufklappbar an der Abfahrt, Zusatzfahrten (`EXTRA_TRIP`), verfrühte Abfahrten
+- Verkehrsmittel-Schnellfilter (Bahn / Bus / S-Bahn & Zug), gespeichert
+- PWA: `app/manifest.js`, generierte Icons (`/icons/[size]`, `apple-icon`, `icon`), Open-Graph-Bild
+- Server-Wrapper `app/page.js` mit `generateMetadata` → Link-Vorschau mit Haltestellennamen (Client-Code jetzt in `app/HomeClient.js`)
+- GitHub Action `update-station-index.yml`: Haltestellen-Index monatlich neu bauen (mit Plausibilitätsprüfung)
+
+### Changed
+- Abfahrten-API: exakte Zeitstempel (`plannedEpoch`/`realtimeEpoch`, Europe/Berlin), `serverTime`, 7 s Timeout + 1 Retry, CDN-Cache `s-maxage=5`
+- Client rechnet Countdowns über Zeitstempel (Mitternacht, Zeitzone, falsche Geräte-Uhr)
+- Verbindungsfehler: alte Abfahrten bleiben sichtbar mit Hinweis
+- Abfahrtsliste als semantische Liste mit Screenreader-Beschreibung, „zu knapp“ statt „verpasst“, Button „Weitere Abfahrten“
+
+### Fixed
+- Störungs-Parser lieferte Bruchstücke („fahren noch verspätet.“); jetzt blockweise mit Titel, Details, Datum
+- Bus-Störungen wurden nie angezeigt
+- `manifest.json` fehlte (404)
+
 ## [2.0.0] - 2026-12-05
 
 ### Added

@@ -2,9 +2,9 @@ import './globals.css'
 import EnvironmentBadge from './components/EnvironmentBadge'
 
 export const metadata = {
+  metadataBase: new URL('https://kvb-monitor.de'),
   title: 'KVB Live Monitor',
   description: 'Live-Abfahrten aller KVB-Haltestellen in Köln – mit Losgeh-Timer, Favoriten und Haltestellen in deiner Nähe.',
-  manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',

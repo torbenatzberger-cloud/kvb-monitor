@@ -1,0 +1,55 @@
+name: Haltestellen-Index aktualisieren
+
+on:
+  schedule:
+    # Am 1. jedes Monats um 03:30 UTC
+    - cron: '30 3 1 * *'
+  workflow_dispatch: # Manuell auslösbar
+
+permissions:
+  contents: write
+
+jobs:
+  update-index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Index neu bauen
+        run: |
+          cp kvb-monitor-vercel/public/data/stations-koeln.json /tmp/old-index.json
+          node scripts/build-station-index.mjs
+
+      - name: Prüfen und committen (nur bei echten Änderungen)
+        run: |
+          node -e '
+            const fs = require("fs");
+            const oldI = JSON.parse(fs.readFileSync("/tmp/old-index.json")).stations;
+            const newI = JSON.parse(fs.readFileSync("kvb-monitor-vercel/public/data/stations-koeln.json")).stations;
+            console.log(`alt: ${oldI.length}, neu: ${newI.length}`);
+            // Schutz gegen unvollständige Scans (z.B. VRR-API war kurz weg)
+            if (newI.length < 2000 || newI.length < oldI.length * 0.95) {
+              console.log("Neuer Index zu klein – wird verworfen.");
+              fs.copyFileSync("/tmp/old-index.json", "kvb-monitor-vercel/public/data/stations-koeln.json");
+              process.exit(0);
+            }
+            if (JSON.stringify(oldI) === JSON.stringify(newI)) {
+              console.log("Keine Änderungen an Haltestellen.");
+              fs.copyFileSync("/tmp/old-index.json", "kvb-monitor-vercel/public/data/stations-koeln.json");
+            }
+          '
+          if git diff --quiet; then
+            echo "Nichts zu committen."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add kvb-monitor-vercel/public/data/stations-koeln.json
+          git commit -m "chore: Haltestellen-Index aktualisiert"
+          git push
