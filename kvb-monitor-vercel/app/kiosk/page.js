@@ -184,7 +184,7 @@ export default function KioskPage() {
       const data = await res.json();
       
       if (data.success) {
-        const filtered = data.departures.filter(dep => dep.line === LINE_FILTER);
+        const filtered = data.departures.filter(dep => dep.line === LINE_FILTER && !dep.cancelled);
         setDepartures(filtered);
         setError(null);
       } else {
