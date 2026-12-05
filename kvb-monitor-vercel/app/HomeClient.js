@@ -2046,7 +2046,25 @@ export default function HomeClient() {
             <div className="list-head">
               <span>{(selectedLines.length > 0 || selectedDirections.length > 0 || effectiveMode !== 'all') ? 'Gefilterte Abfahrten' : 'Alle Abfahrten'}</span>
               {cancelledSoon > 0 && (
-                <span className="list-head-cancel">{cancelledSoon} {cancelledSoon === 1 ? 'Fahrt fällt' : 'Fahrten fallen'} aus</span>
+                <button
+                  type="button"
+                  className="list-head-cancel"
+                  onClick={() => {
+                    // Liste so weit aufklappen, dass die erste Ausfall-Fahrt sichtbar ist, und hinspringen
+                    const idx = departuresWithTime.findIndex(d => d.cancelled);
+                    if (idx < 0) return;
+                    if (idx >= displayCount) setDisplayCount(idx + 5);
+                    setTimeout(() => {
+                      const el = document.querySelector('.dep--cancelled');
+                      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      el?.classList.add('dep--flash');
+                      setTimeout(() => el?.classList.remove('dep--flash'), 1600);
+                    }, 50);
+                  }}
+                  aria-label={`${cancelledSoon} ${cancelledSoon === 1 ? 'Fahrt fällt' : 'Fahrten fallen'} in der nächsten Stunde aus. Zur ersten springen.`}
+                >
+                  {cancelledSoon} {cancelledSoon === 1 ? 'Fahrt fällt' : 'Fahrten fallen'} aus ↓
+                </button>
               )}
             </div>
             <ul className="dep-list" aria-label="Abfahrten">
@@ -2356,8 +2374,10 @@ export default function HomeClient() {
         .list-head > span:first-child { opacity: 0.5; }
         .list-head-cancel {
           text-transform: none; letter-spacing: 0; font-weight: 700; font-size: 12px; color: #fff;
-          background: #b3261e; padding: 4px 10px; border-radius: 999px;
+          background: #b3261e; padding: 6px 12px; border-radius: 999px; border: 0; cursor: pointer;
         }
+        .dep--flash { animation: depFlash 1.6s ease-out; }
+        @keyframes depFlash { 0%, 40% { box-shadow: 0 0 0 3px #ff5252; } 100% { box-shadow: 0 0 0 0 rgba(255,82,82,0); } }
         .dep-list { list-style: none; margin: 0; padding: 0; }
         .dep {
           background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px;
