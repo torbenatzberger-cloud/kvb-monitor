@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
-import StationAutocomplete from './components/StationAutocomplete';
+import StationSearch from './components/StationSearch';
+import { loadStationIndex, getStationById } from './lib/stationSearch';
 import DirectionFilter from './components/DirectionFilter';
 import LineFilter from './components/LineFilter';
 import { extractDirections, normalizeDirection } from './lib/stationUtils';
-import { saveSettings as saveSettingsUtil, loadSettings as loadSettingsUtil, addRecentSearch } from './lib/storageUtils';
+import { saveSettings as saveSettingsUtil, loadSettings as loadSettingsUtil, addRecentSearch, getRecentSearches, clearRecentSearches } from './lib/storageUtils';
 import Line5Map from './components/Line5Map';
 
 // Dynamic import to prevent SSR issues
@@ -16,10 +17,26 @@ const MapContainer = dynamic(() => import('./components/map/MapContainer'), {
 });
 
 // === CONFIG ===
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '2.0.0';
 
 // === CHANGELOG ===
 const CHANGELOG = [
+  {
+    version: '2.0.0',
+    date: '05.12.2026',
+    changes: [
+      'NEU: Blitzschnelle Suche über alle ~2.400 Haltestellen in Köln & Umland – auch mit Tippfehlern, ohne Umlaute oder nach Stadtteil',
+      'NEU: „Haltestellen in meiner Nähe“ per Standort',
+      'NEU: Favoriten (★) und Schnellwechsel-Leiste direkt unter dem Header',
+      'NEU: Teilbare Links pro Haltestelle (z.B. kvb-monitor.de/?h=22000002)',
+      'NEU: Live-Status mit Sekundenanzeige, pausiert automatisch im Hintergrund',
+      'NEU: Gleis-Anzeige bei jeder Abfahrt',
+      'NEU: Tastatur-Kürzel: / oder Strg+K öffnet die Suche',
+      'Verbessert: Zoomen ist wieder erlaubt, bessere Bedienbarkeit mit Screenreader',
+      'Fix: Gespeicherte Filter wurden beim Laden zurückgesetzt',
+      'Fix: Beim Haltestellenwechsel kurz alte Abfahrten sichtbar',
+    ],
+  },
   {
     version: '1.8.1',
     date: '24.12.2025',
@@ -183,14 +200,40 @@ const POPULAR_STOPS = [
   { name: 'Barbarossaplatz', id: '22000023' },
 ];
 
-// Quick-Access Stationen für Landing Page und Suchleiste
+// Beliebte Haltestellen (Startseite + Suche ohne Eingabe)
 const QUICK_STATIONS = [
-  { name: 'Neumarkt', id: '22000002' },
-  { name: 'Dom/Hbf', id: '22000752' },
-  { name: 'Heumarkt', id: '22000001' },
-  { name: 'Rudolfplatz', id: '22000027' },
-  { name: 'Friesenplatz', id: '22000030' },
+  { id: '22000002', name: 'Neumarkt', district: '', modes: 'tb' },
+  { id: '22000752', name: 'Dom/Hbf', district: '', modes: 'tb' },
+  { id: '22000001', name: 'Heumarkt', district: '', modes: 'tb' },
+  { id: '22000027', name: 'Rudolfplatz', district: '', modes: 'tb' },
+  { id: '22000030', name: 'Friesenplatz', district: '', modes: 'tb' },
+  { id: '22000023', name: 'Barbarossaplatz', district: '', modes: 'tb' },
+  { id: '22000024', name: 'Zülpicher Platz', district: '', modes: 'tb' },
+  { id: '22000018', name: 'Chlodwigplatz', district: '', modes: 'tb' },
 ];
+
+const FAVORITES_KEY = 'kvb-favorites';
+const RECENTS_KEY = 'kvb-recent-searches';
+
+function loadFavorites() {
+  const data = loadSettingsUtil(FAVORITES_KEY, { stations: [] });
+  return Array.isArray(data.stations) ? data.stations : [];
+}
+
+function stopUrl(stop) {
+  if (typeof window === 'undefined') return '';
+  const url = new URL(window.location.href);
+  if (stop) url.searchParams.set('h', stop.id);
+  else url.searchParams.delete('h');
+  return url.pathname + url.search + url.hash;
+}
+
+function formatAge(seconds) {
+  if (seconds == null) return '';
+  if (seconds < 5) return 'gerade eben';
+  if (seconds < 60) return `vor ${seconds} s`;
+  return `vor ${Math.floor(seconds / 60)} min`;
+}
 
 // === HELPERS ===
 function getLineColor(line) {
@@ -1098,69 +1141,95 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [walkTime, setWalkTime] = useState(6);
-  const [selectedStop, setSelectedStop] = useState(null); // Changed: null instead of POPULAR_STOPS[0]
+  const [selectedStop, setSelectedStop] = useState(null);
   const [selectedLines, setSelectedLines] = useState([]);
-  const [selectedDirections, setSelectedDirections] = useState([]); // NEW: Direction filter
-  const [availableLines, setAvailableLines] = useState([]); // NEW: Available lines from departures
-  const [availableDirections, setAvailableDirections] = useState([]); // NEW: Available directions from departures
+  const [selectedDirections, setSelectedDirections] = useState([]);
+  const [availableLines, setAvailableLines] = useState([]);
+  const [availableDirections, setAvailableDirections] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
-  const [showStationSearch, setShowStationSearch] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
-  const [currentTime, setCurrentTime] = useState(new Date());
+  const [currentTime, setCurrentTime] = useState(null); // erst im Browser setzen (verhindert Hydration-Fehler)
   const [lastUpdate, setLastUpdate] = useState(null);
   const [tick, setTick] = useState(0);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [displayCount, setDisplayCount] = useState(10);
   const [disruptions, setDisruptions] = useState(null);
   const [disruptedLines, setDisruptedLines] = useState(new Set());
-  const [showLineMap, setShowLineMap] = useState(false); // NEW: Toggle für Linie 5 Karte
+  const [showLineMap, setShowLineMap] = useState(false);
+  const [favorites, setFavorites] = useState([]);
+  const [recents, setRecents] = useState([]);
+  const [isOnline, setIsOnline] = useState(true);
+  const [isDesktop, setIsDesktop] = useState(false);
+  const [toast, setToast] = useState(null);
 
   const walkTimeSeconds = walkTime * 60;
+  const selectedStopRef = useRef(null);
+  const prevStopIdRef = useRef(undefined);
+  const searchOpenRef = useRef(false);
+  selectedStopRef.current = selectedStop;
+  searchOpenRef.current = searchOpen;
 
-  // Load settings from localStorage on mount (with v2 → v3 migration)
+  // Load settings from localStorage on mount (with v2 → v3 migration) + Deep-Link ?h=
   useEffect(() => {
-    const saved = loadSettings();
+    setFavorites(loadFavorites());
+    setRecents(getRecentSearches(RECENTS_KEY));
+    setIsOnline(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+    setIsDesktop(window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false);
 
-    // Migration from v2 to v3
+    const saved = loadSettings();
+    let initialStop = null;
+
     if (!saved.version || saved.version < 3) {
       const v2Settings = loadSettingsUtil('kvb-monitor-settings-v2');
       if (v2Settings && Object.keys(v2Settings).length > 0) {
-        // Migrate v2 settings
         if (v2Settings.walkTime) setWalkTime(v2Settings.walkTime);
-        if (v2Settings.selectedStop) setSelectedStop(v2Settings.selectedStop);
+        initialStop = v2Settings.selectedStop || null;
         if (v2Settings.selectedLines) setSelectedLines(v2Settings.selectedLines);
-        // New in v3: selectedDirections defaults to empty (all directions)
-        setSelectedDirections([]);
-
-        // Save migrated settings to v3
-        saveSettings({
-          walkTime: v2Settings.walkTime || 6,
-          selectedStop: v2Settings.selectedStop || null,
-          selectedLines: v2Settings.selectedLines || [],
-          selectedDirections: [],
-        });
-        setSettingsLoaded(true);
-        return;
       }
+    } else {
+      if (saved.walkTime) setWalkTime(saved.walkTime);
+      initialStop = saved.selectedStop || null;
+      if (saved.selectedLines) setSelectedLines(saved.selectedLines);
+      if (saved.selectedDirections) setSelectedDirections(saved.selectedDirections);
     }
 
-    // Load v3 settings
-    if (saved.walkTime) setWalkTime(saved.walkTime);
-    if (saved.selectedStop) setSelectedStop(saved.selectedStop);
-    if (saved.selectedLines) setSelectedLines(saved.selectedLines);
-    if (saved.selectedDirections) setSelectedDirections(saved.selectedDirections);
+    const params = new URLSearchParams(window.location.search);
+    const linkedId = params.get('h') || params.get('stop');
+    if (linkedId && /^\d{5,10}$/.test(linkedId) && String(initialStop?.id) !== linkedId) {
+      // Deep-Link hat Vorrang vor gespeicherter Haltestelle – Filter gelten dann nicht
+      setSelectedLines([]);
+      setSelectedDirections([]);
+      const fallbackName = params.get('n') || 'Haltestelle';
+      initialStop = { id: linkedId, name: fallbackName };
+      loadStationIndex()
+        .then(idx => {
+          const st = getStationById(idx, linkedId);
+          if (st) setSelectedStop(prev => (prev && String(prev.id) === linkedId ? { ...prev, ...st, id: String(st.id) } : prev));
+        })
+        .catch(() => {});
+    }
 
+    prevStopIdRef.current = initialStop ? String(initialStop.id) : null;
+    setSelectedStop(initialStop);
     setSettingsLoaded(true);
   }, []);
 
-  // Reset filters when station changes
+  // Filter nur bei echtem Haltestellenwechsel zurücksetzen (nicht beim Laden)
   useEffect(() => {
     if (!settingsLoaded) return;
-    // Reset line and direction filters when station changes
+    const id = selectedStop ? String(selectedStop.id) : null;
+    if (prevStopIdRef.current === id) return;
+    prevStopIdRef.current = id;
     setSelectedLines([]);
     setSelectedDirections([]);
-  }, [selectedStop?.id, settingsLoaded]); // Trigger when station ID changes
+    setDepartures([]);
+    setError(null);
+    setLoading(!!id);
+    setLastUpdate(null);
+    setDisplayCount(10);
+  }, [selectedStop?.id, settingsLoaded]);
 
   // Save settings when they change
   useEffect(() => {
@@ -1173,14 +1242,146 @@ export default function Home() {
     });
   }, [walkTime, selectedStop, selectedLines, selectedDirections, settingsLoaded]);
 
+  // URL mit aktueller Haltestelle synchron halten (teilbar, Lesezeichen)
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    const url = stopUrl(selectedStop);
+    if (url && url !== window.location.pathname + window.location.search + window.location.hash) {
+      window.history.replaceState(window.history.state, '', url);
+    }
+    document.title = selectedStop ? `${selectedStop.name} – KVB Live Monitor` : 'KVB Live Monitor';
+  }, [selectedStop, settingsLoaded]);
+
   // Update every second
   useEffect(() => {
+    setCurrentTime(new Date());
     const timer = setInterval(() => {
       setCurrentTime(new Date());
       setTick(t => t + 1);
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // === Suche öffnen/schließen (mit Zurück-Taste auf dem Handy) ===
+  const openSearch = useCallback(() => {
+    if (searchOpenRef.current) return;
+    setShowSettings(false);
+    setSearchOpen(true);
+    try { window.history.pushState({ ...(window.history.state || {}), kvbSearch: true }, ''); } catch {}
+  }, []);
+
+  const closeSearch = useCallback(() => {
+    if (!searchOpenRef.current) return;
+    setSearchOpen(false);
+    if (window.history.state?.kvbSearch) window.history.back();
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (searchOpenRef.current) setSearchOpen(false);
+      // URL nach dem Zurückspringen wieder auf aktuelle Haltestelle setzen
+      const url = stopUrl(selectedStopRef.current);
+      if (url) window.history.replaceState(window.history.state, '', url);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // Tastatur-Kürzel: "/" oder Strg/Cmd+K → Suche
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      const typing = tag === 'input' || tag === 'textarea' || e.target?.isContentEditable;
+      if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        openSearch();
+      } else if (e.key === '/' && !typing) {
+        e.preventDefault();
+        openSearch();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openSearch]);
+
+  // Body-Scroll sperren solange die Suche offen ist
+  useEffect(() => {
+    if (!searchOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [searchOpen]);
+
+  const showToast = useCallback((text) => {
+    setToast(text);
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => setToast(null), 2200);
+  }, []);
+
+  const selectStation = useCallback((station) => {
+    const stop = {
+      id: String(station.id),
+      name: station.name,
+      district: station.district || '',
+      place: station.place || '',
+      modes: station.modes || '',
+    };
+    addRecentSearch(RECENTS_KEY, stop, 8);
+    setRecents(getRecentSearches(RECENTS_KEY));
+    setSelectedStop(stop);
+    setShowLineMap(false);
+    setShowSettings(false);
+    closeSearch();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [closeSearch]);
+
+  const isFavorite = useCallback((id) => favorites.some(f => String(f.id) === String(id)), [favorites]);
+
+  const toggleFavorite = useCallback((station) => {
+    setFavorites(prev => {
+      const exists = prev.some(f => String(f.id) === String(station.id));
+      const next = exists
+        ? prev.filter(f => String(f.id) !== String(station.id))
+        : [...prev, { id: String(station.id), name: station.name, district: station.district || '', place: station.place || '', modes: station.modes || '' }];
+      saveSettingsUtil(FAVORITES_KEY, { stations: next });
+      showToast(exists ? `${station.name} aus Favoriten entfernt` : `★ ${station.name} gespeichert`);
+      return next;
+    });
+  }, [showToast]);
+
+  const clearRecents = useCallback(() => {
+    clearRecentSearches(RECENTS_KEY);
+    setRecents([]);
+  }, []);
+
+  const shareStop = useCallback(async () => {
+    if (!selectedStop) return;
+    const url = `${window.location.origin}/?h=${selectedStop.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `${selectedStop.name} – KVB Live`, url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        showToast('Link kopiert');
+      }
+    } catch { /* abgebrochen */ }
+  }, [selectedStop, showToast]);
+
+  // Schnellwechsel-Leiste: aktuelle Haltestelle + Favoriten + Zuletzt
+  const quickSwitch = useMemo(() => {
+    const out = [];
+    const seen = new Set();
+    const push = (s, fav) => {
+      const id = String(s.id);
+      if (seen.has(id)) return;
+      seen.add(id);
+      out.push({ ...s, id, _fav: fav });
+    };
+    favorites.forEach(f => push(f, true));
+    if (selectedStop) push(selectedStop, isFavorite(selectedStop.id));
+    recents.forEach(r => push(r, false));
+    return out.slice(0, 10);
+  }, [favorites, recents, selectedStop, isFavorite]);
 
   // Extract available lines and directions from departures
   useEffect(() => {
@@ -1232,19 +1433,25 @@ export default function Home() {
     .sort((a, b) => a.secondsUntil - b.secondsUntil);
 
   // Fetch departures
+  const stopId = selectedStop ? String(selectedStop.id) : null;
+  const inFlightRef = useRef(false);
+
   const fetchDepartures = useCallback(async (showRefreshIndicator = false) => {
-    if (!selectedStop) {
+    if (!stopId) {
       setLoading(false);
       setDepartures([]);
       return;
     }
-
+    if (inFlightRef.current && !showRefreshIndicator) return;
+    inFlightRef.current = true;
     if (showRefreshIndicator) setRefreshing(true);
+    const requestedId = stopId;
 
     try {
-      const url = `/api/departures/${selectedStop.id}?limit=200`;
-      const response = await fetch(url);
+      const response = await fetch(`/api/departures/${requestedId}?limit=200`, { cache: 'no-store' });
       const data = await response.json();
+      // Antwort verwerfen, falls inzwischen eine andere Haltestelle gewählt wurde
+      if (String(selectedStopRef.current?.id) !== requestedId) return;
 
       if (data.success) {
         setDepartures(data.departures);
@@ -1254,25 +1461,44 @@ export default function Home() {
         setError(data.error || 'Fehler beim Laden');
       }
     } catch (err) {
-      setError('Verbindungsfehler');
+      if (String(selectedStopRef.current?.id) === requestedId) setError('Verbindungsfehler');
     } finally {
-      setLoading(false);
+      inFlightRef.current = false;
+      if (String(selectedStopRef.current?.id) === requestedId) setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedStop]);
+  }, [stopId]);
 
   const handleManualRefresh = () => {
     fetchDepartures(true);
   };
 
-  // Auto-refresh alle 10 Sekunden
+  // Live-Aktualisierung alle 10 s – pausiert im Hintergrund, sofortiges Update beim Zurückkehren
   useEffect(() => {
     if (!settingsLoaded) return;
-    setLoading(true);
     fetchDepartures();
-    const interval = setInterval(() => fetchDepartures(), 10000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchDepartures();
+    }, 10000);
+    const onVisible = () => { if (document.visibilityState === 'visible') fetchDepartures(); };
+    const onOnline = () => { setIsOnline(true); fetchDepartures(); };
+    const onOffline = () => setIsOnline(false);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
   }, [fetchDepartures, settingsLoaded]);
+
+  const secondsSinceUpdate = lastUpdate && currentTime
+    ? Math.max(0, Math.round((currentTime - lastUpdate) / 1000))
+    : null;
+  const liveState = !isOnline ? 'offline' : error ? 'error' : secondsSinceUpdate == null ? 'loading' : secondsSinceUpdate > 40 ? 'stale' : 'live';
+  const activeFilterCount = selectedLines.length + selectedDirections.length;
 
   // Fetch disruptions
   const fetchDisruptions = useCallback(async () => {
@@ -1330,88 +1556,149 @@ export default function Home() {
       color: '#fff',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     }}>
+      <a href="#hauptinhalt" className="skip-link">Zum Inhalt springen</a>
+
       {/* Header */}
-      <header style={styles.header}>
-        <div style={styles.headerLeft}>
-          <div style={styles.logo}>KVB</div>
-          <div>
-            {selectedStop ? (
-              <div
-                onClick={() => {
-                  setShowStationSearch(!showStationSearch);
-                  setShowSettings(false);
-                }}
-                style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+      <header className="app-header">
+        <div className="hdr-row">
+          <button
+            type="button"
+            className="hdr-logo"
+            onClick={() => { setShowLineMap(false); openSearch(); }}
+            aria-label="Haltestelle suchen"
+            title="Haltestelle suchen"
+          >
+            KVB
+          </button>
+
+          <button
+            type="button"
+            className="hdr-station"
+            onClick={openSearch}
+            aria-haspopup="dialog"
+            aria-label={selectedStop ? `Aktuelle Haltestelle ${selectedStop.name}. Tippen zum Wechseln.` : 'Haltestelle suchen'}
+          >
+            <span className="hdr-station-name">
+              {selectedStop ? selectedStop.name : 'Haltestelle wählen'}
+            </span>
+            <span className="hdr-station-sub">
+              {selectedStop?.district ? `${selectedStop.district} · ` : ''}
+              <span className="hdr-station-cta">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.4"/><path d="M20 20l-4-4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/></svg>
+                {selectedStop ? 'Wechseln' : 'Suchen'}
+              </span>
+            </span>
+          </button>
+
+          <div className="hdr-actions">
+            {selectedStop && (
+              <button
+                type="button"
+                className={`hdr-btn${isFavorite(selectedStop.id) ? ' is-fav' : ''}`}
+                onClick={() => toggleFavorite(selectedStop)}
+                aria-pressed={isFavorite(selectedStop.id)}
+                aria-label={isFavorite(selectedStop.id) ? 'Aus Favoriten entfernen' : 'Als Favorit speichern'}
+                title={isFavorite(selectedStop.id) ? 'Aus Favoriten entfernen' : 'Als Favorit speichern'}
               >
-                <span style={{ fontWeight: 700, fontSize: '16px' }}>{selectedStop.name}</span>
-                <span style={{ fontSize: '12px', opacity: 0.6 }}>✏️</span>
-              </div>
-            ) : (
-              <div style={{ fontWeight: 700, fontSize: '16px' }}>KVB Monitor</div>
+                {isFavorite(selectedStop.id) ? '★' : '☆'}
+              </button>
             )}
-            <div style={{ fontSize: '12px', opacity: 0.8, marginTop: '2px' }}>
-              {currentTime.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
-            </div>
+            {selectedStop && !showLineMap && (
+              <button
+                type="button"
+                className={`hdr-btn${showSettings ? ' is-on' : ''}`}
+                onClick={() => setShowSettings(v => !v)}
+                aria-expanded={showSettings}
+                aria-controls="filter-panel"
+                aria-label={`Filter und Gehzeit${activeFilterCount ? `, ${activeFilterCount} aktiv` : ''}`}
+                title="Filter & Gehzeit"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"/></svg>
+                {activeFilterCount > 0 && <span className="hdr-badge">{activeFilterCount}</span>}
+              </button>
+            )}
           </div>
         </div>
-        <div style={styles.headerButtons}>
-          <button
-            style={{
-              ...styles.settingsBtn,
-              background: showLineMap ? '#00963f' : 'rgba(255,255,255,0.1)',
-            }}
-            onClick={() => setShowLineMap(!showLineMap)}
-            title="Linie 5 Live-Karte"
-          >
-            🗺️
-          </button>
-          {selectedStop && (
-            <button style={styles.settingsBtn} onClick={() => {
-              setShowSettings(!showSettings);
-              setShowStationSearch(false);
-            }}>
-              ⚙️
+
+        {/* Schnellwechsel: Favoriten + zuletzt genutzt */}
+        {quickSwitch.length > 0 && (
+          <nav className="hdr-chips" aria-label="Schnellwechsel Haltestellen">
+            {quickSwitch.map(st => {
+              const current = selectedStop && String(selectedStop.id) === st.id;
+              return (
+                <button
+                  type="button"
+                  key={st.id}
+                  className={`chip${current ? ' is-current' : ''}`}
+                  aria-current={current ? 'true' : undefined}
+                  onClick={() => (current ? null : selectStation(st))}
+                >
+                  {st._fav && <span className="chip-star" aria-label="Favorit">★</span>}
+                  {st.name}
+                </button>
+              );
+            })}
+            <button type="button" className="chip chip--add" onClick={openSearch}>
+              + Andere
             </button>
-          )}
-          <button style={styles.refreshBtn} onClick={handleManualRefresh} disabled={!selectedStop}>
-            <span style={{
-              display: 'inline-block',
-              transition: 'transform 0.3s',
-              transform: refreshing ? 'rotate(360deg)' : 'none',
-            }}>🔄</span>
+          </nav>
+        )}
+
+        {/* Ansicht + Live-Status */}
+        <div className="hdr-tabs">
+          <div className="tabs" role="tablist" aria-label="Ansicht">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!showLineMap}
+              className={`tab${!showLineMap ? ' is-on' : ''}`}
+              onClick={() => setShowLineMap(false)}
+            >
+              Abfahrten
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showLineMap}
+              className={`tab${showLineMap ? ' is-on' : ''}`}
+              onClick={() => { setShowLineMap(true); setShowSettings(false); }}
+            >
+              <span className="tab-dot" aria-hidden="true" />Linie 5 Karte
+            </button>
+          </div>
+          <button
+            type="button"
+            className={`live live--${selectedStop ? liveState : 'idle'}`}
+            onClick={handleManualRefresh}
+            disabled={!selectedStop}
+            aria-label={selectedStop ? `Live-Daten ${formatAge(secondsSinceUpdate) || 'laden'}. Jetzt aktualisieren.` : 'Uhrzeit'}
+            title="Jetzt aktualisieren"
+          >
+            <span className={`live-dot${refreshing ? ' is-spinning' : ''}`} aria-hidden="true" />
+            <span className={`live-clock${selectedStop ? ' live-clock--narrow-hide' : ''}`} suppressHydrationWarning>
+              {currentTime ? currentTime.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '--:--:--'}
+            </span>
+            {selectedStop && (
+              <span className="live-label">
+                {liveState === 'offline' ? 'Offline' : liveState === 'error' ? 'Fehler' : liveState === 'loading' ? 'lädt…' : liveState === 'stale' ? formatAge(secondsSinceUpdate) : 'Live'}
+              </span>
+            )}
           </button>
         </div>
       </header>
 
-      {/* Station Search Strip (under header) */}
-      {showStationSearch && selectedStop && (
-        <div style={{
-          background: 'rgba(0,0,0,0.95)',
-          borderBottom: '1px solid rgba(255,255,255,0.1)',
-          padding: '12px 16px',
-        }}>
-          <StationAutocomplete
-            apiEndpoint="/api/stations/search"
-            placeholder="Andere Haltestelle suchen..."
-            onSelect={(station) => {
-              setSelectedStop(station);
-              addRecentSearch('kvb-recent-searches', station);
-              setDisplayCount(10);
-              setShowStationSearch(false);
-            }}
-            initialValue={null}
-            accentColor="#e30613"
-            recentSearchesKey="kvb-recent-searches"
-            quickSuggestions={QUICK_STATIONS}
-            autoFocus={true}
-          />
-        </div>
+      {!isOnline && (
+        <div className="offline-bar" role="status">Keine Internetverbindung – Abfahrten werden aktualisiert, sobald du wieder online bist.</div>
       )}
 
-
       {/* Settings Panel */}
-      {showSettings && selectedStop && (
-        <div style={styles.settingsPanel}>
+      {showSettings && selectedStop && !showLineMap && (
+        <div id="filter-panel" className="filter-panel" style={styles.settingsPanel}>
+          <div className="filter-panel-inner">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+            <div style={{ fontSize: '16px', fontWeight: 700 }}>Filter & Gehzeit</div>
+            <button type="button" className="panel-close" onClick={() => setShowSettings(false)} aria-label="Filter schließen">Fertig</button>
+          </div>
           {/* Linienfilter */}
           {availableLines.length > 0 && (
             <div style={{ marginBottom: '20px' }}>
@@ -1448,6 +1735,14 @@ export default function Home() {
               🚶 Gehzeit zur Haltestelle
             </div>
             <WalkTimeStepper value={walkTime} onChange={setWalkTime} accentColor="#e30613" />
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', paddingTop: '16px', marginTop: '16px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+            <button type="button" className="panel-btn" onClick={shareStop}>🔗 Link zu {selectedStop.name} teilen</button>
+            {activeFilterCount > 0 && (
+              <button type="button" className="panel-btn" onClick={() => { setSelectedLines([]); setSelectedDirections([]); }}>✕ Filter zurücksetzen</button>
+            )}
+          </div>
           </div>
         </div>
       )}
@@ -1564,69 +1859,28 @@ export default function Home() {
       )}
 
       {/* Main Content */}
-      {!showLineMap && <main style={styles.main}>
+      {!showLineMap && <main id="hauptinhalt" style={styles.main} tabIndex={-1}>
         {!selectedStop ? (
           <div style={{ padding: '20px 0' }}>
-            {/* Search Field */}
-            <div style={{ marginBottom: '24px' }}>
-              <div style={{ fontSize: '20px', fontWeight: 700, marginBottom: '4px' }}>
-                Wohin fährst du?
-              </div>
-              <div style={{ fontSize: '13px', opacity: 0.6, marginBottom: '16px' }}>
-                Suche deine Haltestelle oder wähle eine aus
-              </div>
-              <StationAutocomplete
-                apiEndpoint="/api/stations/search"
-                placeholder="Haltestelle suchen..."
-                onSelect={(station) => {
-                  setSelectedStop(station);
-                  addRecentSearch('kvb-recent-searches', station);
-                  setDisplayCount(10);
-                }}
-                accentColor="#e30613"
-                recentSearchesKey="kvb-recent-searches"
-                quickSuggestions={QUICK_STATIONS}
-                autoFocus={true}
+            <h1 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '4px' }}>
+              Wann fährt deine Bahn?
+            </h1>
+            <p style={{ fontSize: '14px', opacity: 0.65, marginBottom: '16px' }}>
+              Live-Abfahrten für alle Haltestellen in Köln – inkl. Losgeh-Timer.
+            </p>
+            {settingsLoaded && (
+              <StationSearch
+                variant="inline"
+                autoFocus={isDesktop && !searchOpen}
+                onSelect={selectStation}
+                favorites={favorites}
+                recents={recents}
+                popular={QUICK_STATIONS}
+                isFavorite={isFavorite}
+                onToggleFavorite={toggleFavorite}
+                onClearRecents={clearRecents}
               />
-            </div>
-
-            {/* Quick Stations */}
-            <div>
-              <div style={{
-                fontSize: '12px',
-                textTransform: 'uppercase',
-                letterSpacing: '1px',
-                opacity: 0.5,
-                marginBottom: '12px',
-              }}>
-                Beliebte Haltestellen
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                {QUICK_STATIONS.map(station => (
-                  <button
-                    key={station.id}
-                    onClick={() => {
-                      setSelectedStop(station);
-                      addRecentSearch('kvb-recent-searches', station);
-                      setDisplayCount(10);
-                    }}
-                    style={{
-                      padding: '10px 16px',
-                      borderRadius: '20px',
-                      border: '1px solid rgba(255,255,255,0.2)',
-                      background: 'rgba(255,255,255,0.05)',
-                      color: '#fff',
-                      fontSize: '14px',
-                      fontWeight: 500,
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease',
-                    }}
-                  >
-                    {station.name}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
           </div>
         ) : loading ? (
           <div style={{ textAlign: 'center', padding: '40px' }}>
@@ -1736,6 +1990,7 @@ export default function Home() {
                       }}>
                         <span>{dep.plannedTimeFormatted}</span>
                         {dep.delay > 0 && <span style={{ color: '#ff6b6b' }}>+{dep.delay}</span>}
+                        {dep.platform && <span>· Gleis {dep.platform}</span>}
                         {dep.isRealtime && (
                           <span style={{
                             background: '#00c853',
@@ -1836,6 +2091,24 @@ export default function Home() {
         </div>
       </footer>
 
+      {/* Such-Overlay */}
+      {searchOpen && (
+        <StationSearch
+          variant="sheet"
+          onSelect={selectStation}
+          onClose={closeSearch}
+          favorites={favorites}
+          recents={recents}
+          popular={QUICK_STATIONS}
+          isFavorite={isFavorite}
+          onToggleFavorite={toggleFavorite}
+          onClearRecents={clearRecents}
+          currentStopId={selectedStop?.id}
+        />
+      )}
+
+      {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
+
       {/* Changelog Modal */}
       <ChangelogModal isOpen={showChangelog} onClose={() => setShowChangelog(false)} />
       
@@ -1859,6 +2132,108 @@ export default function Home() {
         @keyframes urgentPulse {
           0%, 100% { box-shadow: 0 0 0 0 rgba(227, 6, 19, 0.4); }
           50% { box-shadow: 0 0 20px 5px rgba(227, 6, 19, 0.2); }
+        }
+        @keyframes livePing {
+          0% { box-shadow: 0 0 0 0 rgba(0, 200, 83, 0.6); }
+          100% { box-shadow: 0 0 0 8px rgba(0, 200, 83, 0); }
+        }
+        @keyframes toastIn { from { transform: translate(-50%, 12px); opacity: 0; } }
+
+        button { font-family: inherit; }
+        :focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+
+        .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 3000; background: #fff; color: #000; padding: 8px 12px; border-radius: 8px; font-weight: 700; }
+        .skip-link:focus { left: 8px; }
+
+        .app-header {
+          position: sticky; top: 0; z-index: 500;
+          background: linear-gradient(90deg, #e30613 0%, #c10510 100%);
+          box-shadow: 0 4px 20px rgba(227, 6, 19, 0.3);
+          padding-top: env(safe-area-inset-top);
+        }
+        .hdr-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px 8px 14px; max-width: 760px; margin: 0 auto; }
+        .hdr-logo {
+          width: 40px; height: 40px; flex: none; border: 0; border-radius: 8px; background: #fff; color: #e30613;
+          font-weight: 900; font-size: 12px; cursor: pointer; letter-spacing: .02em;
+        }
+        .hdr-station {
+          flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left;
+          background: rgba(0,0,0,0.16); border: 1px solid rgba(255,255,255,0.18); border-radius: 12px;
+          padding: 6px 12px; color: #fff; cursor: pointer; min-height: 48px; justify-content: center;
+          transition: background .15s;
+        }
+        .hdr-station:hover { background: rgba(0,0,0,0.26); }
+        .hdr-station-name { font-weight: 800; font-size: 17px; line-height: 1.2; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .hdr-station-sub { font-size: 12px; opacity: .85; margin-top: 1px; display: flex; align-items: center; gap: 4px; max-width: 100%; white-space: nowrap; overflow: hidden; }
+        .hdr-station-cta { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+        .hdr-station-cta svg { width: 12px; height: 12px; }
+        .hdr-actions { display: flex; gap: 6px; flex: none; }
+        .hdr-btn {
+          position: relative; width: 44px; height: 44px; border: 0; border-radius: 12px; background: rgba(255,255,255,0.18);
+          color: #fff; font-size: 22px; cursor: pointer; display: grid; place-items: center;
+        }
+        .hdr-btn svg { width: 22px; height: 22px; }
+        .hdr-btn.is-fav { color: #ffd166; background: rgba(0,0,0,0.2); }
+        .hdr-btn.is-on { background: #fff; color: #e30613; }
+        .hdr-badge {
+          position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+          background: #ffd166; color: #000; font-size: 11px; font-weight: 800; display: grid; place-items: center;
+        }
+        .hdr-chips {
+          display: flex; gap: 8px; overflow-x: auto; padding: 2px 14px 10px; max-width: 760px; margin: 0 auto;
+          scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity;
+        }
+        .hdr-chips::-webkit-scrollbar { display: none; }
+        .chip {
+          flex: none; scroll-snap-align: start; border: 1px solid rgba(255,255,255,0.35); background: rgba(0,0,0,0.14);
+          color: #fff; border-radius: 999px; padding: 0 14px; height: 36px; font-size: 14px; font-weight: 600; cursor: pointer;
+          white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;
+        }
+        .chip:hover { background: rgba(0,0,0,0.25); }
+        .chip.is-current { background: #fff; color: #c10510; border-color: #fff; }
+        .chip-star { color: #ffd166; }
+        .chip.is-current .chip-star { color: #e3a500; }
+        .chip--add { border-style: dashed; background: transparent; }
+        .hdr-tabs {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          background: rgba(10,10,15,0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+          padding: 6px max(12px, calc((100% - 760px) / 2 + 12px)); border-bottom: 1px solid rgba(255,255,255,0.08);
+        }
+        .tabs { display: inline-flex; background: rgba(255,255,255,0.07); border-radius: 10px; padding: 3px; gap: 2px; }
+        .tab {
+          border: 0; background: transparent; color: rgba(255,255,255,0.7); font-size: 14px; font-weight: 600;
+          padding: 0 12px; height: 34px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+        }
+        .tab.is-on { background: rgba(255,255,255,0.16); color: #fff; }
+        .tab-dot { width: 8px; height: 8px; border-radius: 50%; background: #00963f; }
+        .live {
+          display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; color: rgba(255,255,255,0.85);
+          font-size: 13px; cursor: pointer; padding: 6px 4px; border-radius: 8px; font-variant-numeric: tabular-nums; white-space: nowrap;
+        }
+        .live:disabled { cursor: default; }
+        .live-dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.4); flex: none; }
+        .live--live .live-dot { background: #00c853; animation: livePing 1.6s ease-out infinite; }
+        .live--stale .live-dot, .live--loading .live-dot { background: #f39200; }
+        .live--error .live-dot, .live--offline .live-dot { background: #ff5252; }
+        .live-dot.is-spinning { animation: spin .8s linear infinite; border-radius: 2px; }
+        .live-label { font-weight: 700; }
+        .live--live .live-label { color: #4ee38a; }
+        .live--stale .live-label, .live--loading .live-label { color: #ffb347; }
+        .live--error .live-label, .live--offline .live-label { color: #ff8a8a; }
+        @media (max-width: 400px) { .live-clock--narrow-hide { display: none; } .tab { padding: 0 9px; font-size: 13px; } }
+        .offline-bar { background: #5c1a1a; color: #fff; font-size: 13px; padding: 8px 16px; text-align: center; }
+        .filter-panel { animation: ssPanel .15s ease-out; }
+        .filter-panel-inner { max-width: 600px; margin: 0 auto; }
+        @keyframes ssPanel { from { opacity: 0; transform: translateY(-6px); } }
+        .panel-close { background: #fff; color: #000; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+        .panel-btn { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.2); border-radius: 10px; padding: 10px 14px; font-size: 14px; cursor: pointer; }
+        .toast {
+          position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+          background: #fff; color: #000; padding: 12px 18px; border-radius: 12px; font-weight: 600; font-size: 14px;
+          box-shadow: 0 10px 30px rgba(0,0,0,0.4); z-index: 2500; animation: toastIn .2s ease-out; max-width: calc(100% - 32px);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
         }
       `}</style>
     </div>

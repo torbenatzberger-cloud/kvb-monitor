@@ -1,4 +1,4 @@
-export const revalidate = 300; // Cache für 5 Minuten
+export const revalidate = 120; // Cache für 2 Minuten
 
 const STADTBAHN_LINES = ['1', '3', '4', '5', '7', '9', '12', '13', '15', '16', '17', '18'];
 
@@ -19,7 +19,7 @@ export async function GET() {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         'Accept': 'text/html,application/xhtml+xml',
       },
-      next: { revalidate: 300 },
+      next: { revalidate: 120 },
     });
 
     if (kvbResponse.ok) {
@@ -54,7 +54,7 @@ export async function GET() {
 
   // 2. KVB Open Data - Aufzugstörungen
   try {
-    const res = await fetch('https://data.webservice-kvb.koeln/service/opendata/aufzugsstoerung/json', { next: { revalidate: 300 } });
+    const res = await fetch('https://data.webservice-kvb.koeln/service/opendata/aufzugsstoerung/json', { next: { revalidate: 120 } });
     if (res.ok) {
       const buffer = await res.arrayBuffer();
       const text = new TextDecoder('iso-8859-1').decode(buffer);
@@ -76,7 +76,7 @@ export async function GET() {
 
   // 3. KVB Open Data - Fahrtreppenstörungen
   try {
-    const res = await fetch('https://data.webservice-kvb.koeln/service/opendata/fahrtreppenstoerung/json', { next: { revalidate: 300 } });
+    const res = await fetch('https://data.webservice-kvb.koeln/service/opendata/fahrtreppenstoerung/json', { next: { revalidate: 120 } });
     if (res.ok) {
       const buffer = await res.arrayBuffer();
       const text = new TextDecoder('iso-8859-1').decode(buffer);
