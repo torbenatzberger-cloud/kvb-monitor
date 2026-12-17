@@ -35,7 +35,7 @@ export default function EnvironmentBadge() {
       borderRadius: '6px',
       fontSize: '12px',
       fontWeight: '700',
-      fontFamily: 'Inter, system-ui, sans-serif',
+      fontFamily: 'var(--font-inter), Inter, system-ui, sans-serif',
       zIndex: 9999,
       boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
       letterSpacing: '0.5px',
