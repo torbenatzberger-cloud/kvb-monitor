@@ -6,7 +6,8 @@ const norm = (s) => String(s || '')
   .replace(/[^a-z0-9]+/g, ' ')
   .trim();
 
-const shortDirection = (d) => String(d || '').replace(/^Köln\s+/, '');
+// "Köln Heumarkt" → "Heumarkt", "Am Butzweilerhof" → "Butzweilerhof" (klingt vorgelesen natürlicher)
+const shortDirection = (d) => String(d || '').replace(/^Köln\s+/, '').replace(/^Am\s+/, '');
 const shortStop = (n) => String(n || '').replace(/^[^,]+,\s*/, '');
 
 function inMinutes(min) {
