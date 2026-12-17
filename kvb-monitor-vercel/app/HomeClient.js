@@ -1478,7 +1478,7 @@ export default function HomeClient() {
 
       // Clean up selected directions that are no longer available
       if (selectedDirections.length > 0) {
-        const validDirections = selectedDirections.filter(dir => directions.includes(dir));
+        const validDirections = selectedDirections.filter(dir => directions.some(d => d === dir || d.includes(dir) || dir.includes(d)));
         if (validDirections.length !== selectedDirections.length) {
           setSelectedDirections(validDirections);
         }
