@@ -21,70 +21,40 @@ function clockTime(epoch) {
   }).format(new Date(epoch));
 }
 
-function delayNote(dep) {
-  if (dep.isRealtime && dep.delay >= 2) return `, ${dep.delay} Minuten verspätet`;
-  return '';
-}
-
+// Bewusst kurz: nur, wann die nächste erreichbare Bahn kommt.
+// Ausgefallene Fahrten und Bahnen, die man bei ?weg= nicht mehr schafft, werden still übersprungen.
 export function buildAnsage({ departures, stopName, now, linie, richtung, weg, anzahl }) {
   const wantLine = linie ? norm(linie).replace(/\s+/g, '') : null;
   const wantDir = richtung ? norm(richtung) : null;
 
-  const matching = departures
+  const picked = departures
+    .filter((d) => !d.cancelled)
     .filter((d) => !wantLine || norm(d.line).replace(/\s+/g, '') === wantLine)
     .filter((d) => !wantDir || norm(d.direction).includes(wantDir))
     .map((d) => {
       const epoch = d.realtimeEpoch || d.plannedEpoch;
       return { ...d, epoch, min: Math.floor((epoch - now) / 60000) };
     })
-    .filter((d) => d.epoch && d.min >= 0)
-    .sort((a, b) => a.epoch - b.epoch);
+    .filter((d) => d.epoch && d.min >= weg)
+    .sort((a, b) => a.epoch - b.epoch)
+    .slice(0, anzahl);
 
-  const running = matching.filter((d) => !d.cancelled);
-  const reachable = running.filter((d) => d.min >= weg);
-  const missed = weg > 0 ? running.filter((d) => d.min < weg) : [];
-  const picked = reachable.slice(0, anzahl);
-  // Ausfälle nur nennen, wenn sie vor oder zwischen den genannten Bahnen liegen
-  const lastEpoch = picked.length ? picked[picked.length - 1].epoch : Infinity;
-  const cancelled = matching.filter((d) => d.cancelled && d.min >= weg && d.epoch <= lastEpoch);
-
-  const label = `${wantLine ? `Linie ${linie.trim()}` : 'Bahn'}`;
-  const dirText = picked[0] ? ` Richtung ${shortDirection(picked[0].direction)}` : (richtung ? ` Richtung ${richtung}` : '');
-  const stop = shortStop(stopName);
-  const parts = [];
-
+  let text;
   if (!picked.length) {
-    parts.push(`In der nächsten Zeit fährt keine ${label}${dirText}${stop ? ` ab ${stop}` : ''}.`);
+    text = 'Gerade fährt keine Bahn.';
   } else {
     const [first, ...rest] = picked;
-    parts.push(`Die nächste ${label}${dirText} fährt ${inMinutes(first.min)}${delayNote(first)}.`);
-    if (rest.length) {
-      parts.push(`Danach ${rest.map((d) => `${inMinutes(d.min)}${delayNote(d)}`).join(' und ')}.`);
-    }
-  }
-  if (missed.length) {
-    const m = missed[missed.length - 1];
-    parts.push(missed.length > 1
-      ? `Die ${missed.length} Bahnen davor schaffst du nicht mehr.`
-      : m.min <= 0
-        ? 'Die Bahn, die gerade abfährt, schaffst du nicht mehr.'
-        : `Die Bahn ${inMinutes(m.min)} schaffst du nicht mehr.`);
-  }
-  if (picked.length && !picked.some((d) => d.isRealtime)) {
-    parts.push('Live-Daten fehlen gerade, das ist der Fahrplan.');
-  }
-  for (const c of cancelled.slice(0, 2)) {
-    parts.push(`Achtung, die Bahn um ${clockTime(c.plannedEpoch || c.epoch)} fällt aus.`);
+    text = `Die nächste Bahn kommt ${inMinutes(first.min)}`;
+    if (rest.length) text += `, danach ${rest.map((d) => inMinutes(d.min)).join(' und ')}`;
+    text += '.';
   }
 
   return {
-    text: parts.join(' '),
-    stop: stop || null,
+    text,
+    stop: shortStop(stopName) || null,
     next: picked.map((d) => ({
-      line: d.line, direction: d.direction, minutes: d.min, time: clockTime(d.epoch),
+      line: d.line, direction: shortDirection(d.direction), minutes: d.min, time: clockTime(d.epoch),
       delay: d.delay, realtime: d.isRealtime,
     })),
-    missed: missed.length,
-    cancelled: cancelled.length,
   };
 }
