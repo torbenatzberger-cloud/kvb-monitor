@@ -21,7 +21,7 @@ function clockTime(epoch) {
   }).format(new Date(epoch));
 }
 
-// Bewusst kurz: nur, wann die nächste erreichbare Bahn kommt.
+// Bewusst kurz: Linie, Richtung und wann die nächste erreichbare Bahn kommt.
 // Ausgefallene Fahrten und Bahnen, die man bei ?weg= nicht mehr schafft, werden still übersprungen.
 export function buildAnsage({ departures, stopName, now, linie, richtung, weg, anzahl }) {
   const wantLine = linie ? norm(linie).replace(/\s+/g, '') : null;
@@ -41,11 +41,18 @@ export function buildAnsage({ departures, stopName, now, linie, richtung, weg, a
 
   let text;
   if (!picked.length) {
-    text = 'Gerade fährt keine Bahn.';
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    text = `Gerade fährt keine ${linie ? String(linie).trim() : 'Bahn'}${richtung ? ` Richtung ${cap(String(richtung).trim())}` : ''}.`;
   } else {
     const [first, ...rest] = picked;
-    text = `Die nächste Bahn kommt ${inMinutes(first.min)}`;
-    if (rest.length) text += `, danach ${rest.map((d) => inMinutes(d.min)).join(' und ')}`;
+    const name = (d) => `${String(d.line).trim()} Richtung ${shortDirection(d.direction)}`;
+    text = `Die nächste ${name(first)} kommt ${inMinutes(first.min)}`;
+    if (rest.length) {
+      // gleiche Linie und Richtung nicht wiederholen, nur bei anderen Bahnen nennen
+      text += `, danach ${rest.map((d) => (name(d) === name(first)
+        ? inMinutes(d.min)
+        : `die ${name(d)} ${inMinutes(d.min)}`)).join(' und ')}`;
+    }
     text += '.';
   }
 
