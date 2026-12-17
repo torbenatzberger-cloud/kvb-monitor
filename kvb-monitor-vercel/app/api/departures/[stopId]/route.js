@@ -15,7 +15,7 @@ export async function GET(request, { params }) {
   }
 
   try {
-    const { serverTime, departures, cancelledCount, totalFromApi, empty } = await loadDepartures(stopId, limit);
+    const { serverTime, departures, cancelledCount, totalFromApi, empty, source } = await loadDepartures(stopId, limit);
     const headers = {
       // CDN teilt die Antwort max. 5 s zwischen allen Nutzern – entlastet die VRR-API und ist trotzdem live
       'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=10',
@@ -23,7 +23,7 @@ export async function GET(request, { params }) {
 
     if (empty) {
       return Response.json({
-        success: true, stopId, timestamp: new Date(serverTime).toISOString(), serverTime, departures: [],
+        success: true, stopId, timestamp: new Date(serverTime).toISOString(), serverTime, departures: [], source,
       }, { headers });
     }
 
@@ -35,6 +35,7 @@ export async function GET(request, { params }) {
       departures,
       cancelledCount,
       totalFromApi,
+      source,
     }, { headers });
 
   } catch (error) {

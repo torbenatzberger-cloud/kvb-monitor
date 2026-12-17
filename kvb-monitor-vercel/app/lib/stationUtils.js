@@ -30,7 +30,7 @@ export function normalizeDirection(direction, city = 'Köln') {
 
   // Spezielle Fälle für Köln
   if (city === 'Köln') {
-    if (normalized.includes('Sparkasse Am Butzweilerhof')) {
+    if (normalized.includes('Butzweilerhof')) {
       return 'Butzweilerhof';
     }
     if (normalized.includes('Ossendorf')) {
