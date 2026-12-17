@@ -145,7 +145,7 @@ function LeaveTimerCard({ direction, nextDeparture, walkTimeSeconds }) {
         fontWeight: 600,
         marginTop: '12px',
         background: isUrgent ? '#e30613' : isSoon ? '#f39200' : 'rgba(255,255,255,0.1)',
-        color: isUrgent || isSoon ? '#fff' : 'rgba(255,255,255,0.7)',
+        color: isUrgent ? '#fff' : isSoon ? '#1a1a1a' : 'rgba(255,255,255,0.7)', // dunkle Schrift auf Orange (Kontrast ≥ 4.5:1)
         ...(isUrgent && { animation: 'pulse 1s infinite' }),
       }}>
         {isUrgent ? '🏃 JETZT LOS!' : isSoon ? '👟 Fertig machen!' : '😌 Zeit genug'}
@@ -163,13 +163,14 @@ export default function KioskPage() {
   const [departures, setDepartures] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [currentTime, setCurrentTime] = useState(new Date());
+  const [currentTime, setCurrentTime] = useState(null); // erst im Browser setzen (Server-Zeitzone ≠ Browser → Hydration-Fehler)
   const [tick, setTick] = useState(0);
 
   const walkTimeSeconds = WALK_TIME * 60;
 
   // Update time every second
   useEffect(() => {
+    setCurrentTime(new Date());
     const timer = setInterval(() => {
       setCurrentTime(new Date());
       setTick(t => t + 1);
@@ -237,11 +238,11 @@ export default function KioskPage() {
           </div>
         </div>
         <div style={styles.clock}>
-          {currentTime.toLocaleTimeString('de-DE', { 
-            hour: '2-digit', 
+          {currentTime ? currentTime.toLocaleTimeString('de-DE', {
+            hour: '2-digit',
             minute: '2-digit',
             second: '2-digit'
-          })}
+          }) : '--:--:--'}
         </div>
       </div>
 

@@ -1,5 +1,16 @@
 import './globals.css'
+import { Inter } from 'next/font/google'
 import EnvironmentBadge from './components/EnvironmentBadge'
+import StyledJsxRegistry from './registry'
+
+// Schrift wird beim Build geladen und von kvb-monitor.de selbst ausgeliefert
+// (kein blockierender Request zu Google, keine IP-Weitergabe an Google)
+const inter = Inter({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
+  variable: '--font-inter',
+})
 
 export const metadata = {
   metadataBase: new URL('https://kvb-monitor.de'),
@@ -21,15 +32,12 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="de">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-      </head>
+    <html lang="de" className={inter.variable}>
       <body>
-        <EnvironmentBadge />
-        {children}
+        <StyledJsxRegistry>
+          <EnvironmentBadge />
+          {children}
+        </StyledJsxRegistry>
       </body>
     </html>
   )

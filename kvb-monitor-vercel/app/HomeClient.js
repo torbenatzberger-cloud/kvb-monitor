@@ -427,6 +427,7 @@ const styles = {
     padding: '16px',
     maxWidth: '600px',
     margin: '0 auto',
+    minHeight: '100vh', // Footer startet unterhalb des Sichtbereichs → kein Layout-Sprung, wenn Inhalte nachladen
   },
   departure: {
     background: 'rgba(255,255,255,0.05)',
