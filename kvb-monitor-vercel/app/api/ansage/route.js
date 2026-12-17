@@ -7,7 +7,7 @@
 //   linie     nur diese Linie (optional)
 //   richtung  Teil des Fahrtziels, z. B. "heumarkt" (optional)
 //   weg       Minuten Fußweg zur Haltestelle; Bahnen, die man nicht mehr schafft, werden übersprungen (optional)
-//   anzahl    wie viele Abfahrten genannt werden, 1–3 (Standard 2)
+//   anzahl    wie viele Abfahrten genannt werden, 1–3 (Standard 1)
 //   format    "text" (Standard, zum Vorlesen) oder "json"
 import { loadDepartures } from '../../lib/kvbDepartures';
 import { buildAnsage } from '../../lib/ansage';
@@ -20,7 +20,7 @@ export async function GET(request) {
   const linie = (searchParams.get('linie') || '').slice(0, 8) || null;
   const richtung = (searchParams.get('richtung') || '').slice(0, 40) || null;
   const weg = Math.min(60, Math.max(0, parseInt(searchParams.get('weg') || '0', 10) || 0));
-  const anzahl = Math.min(3, Math.max(1, parseInt(searchParams.get('anzahl') || '2', 10) || 2));
+  const anzahl = Math.min(3, Math.max(1, parseInt(searchParams.get('anzahl') || '1', 10) || 1));
   const asJson = searchParams.get('format') === 'json';
   const headers = { 'Cache-Control': 'no-store' };
 
